@@ -1,0 +1,194 @@
+{
+  "issues": [
+    {
+      "file": "train.csv",
+      "issue": "missing Product_Family",
+      "rows_affected": 1252,
+      "action": "see specific handling below"
+    },
+    {
+      "file": "train.csv",
+      "issue": "missing SKU_Description",
+      "rows_affected": 996,
+      "action": "see specific handling below"
+    },
+    {
+      "file": "train.csv",
+      "issue": "missing Region",
+      "rows_affected": 952,
+      "action": "see specific handling below"
+    },
+    {
+      "file": "train.csv",
+      "issue": "missing Units_Sold",
+      "rows_affected": 3362,
+      "action": "see specific handling below"
+    },
+    {
+      "file": "train.csv",
+      "issue": "missing Revenue_USD",
+      "rows_affected": 383,
+      "action": "see specific handling below"
+    },
+    {
+      "file": "train.csv",
+      "issue": "duplicate Record_ID (loaded twice)",
+      "rows_affected": 3682,
+      "action": "kept latest Load_Timestamp"
+    },
+    {
+      "file": "train.csv",
+      "issue": "non-standard Date format",
+      "rows_affected": 9821,
+      "action": "parsed to YYYY-MM"
+    },
+    {
+      "file": "train.csv",
+      "issue": "Date outside 2019-01..2026-10",
+      "rows_affected": 30,
+      "action": "replaced by Year/Month where valid, else dropped"
+    },
+    {
+      "file": "train.csv",
+      "issue": "unparseable Date",
+      "rows_affected": 0,
+      "action": "dropped"
+    },
+    {
+      "file": "train.csv",
+      "issue": "Year/Month disagree with Date (after parsing)",
+      "rows_affected": 246,
+      "action": "Year/Month rebuilt from Date"
+    },
+    {
+      "file": "train.csv",
+      "issue": "malformed SKU_ID",
+      "rows_affected": 3683,
+      "action": "normalised to AAA-NNN"
+    },
+    {
+      "file": "train.csv",
+      "issue": "SKU_ID not in sku_master after normalising",
+      "rows_affected": 0,
+      "action": "dropped"
+    },
+    {
+      "file": "train.csv",
+      "issue": "inconsistent Sales_Channel labels",
+      "rows_affected": 3683,
+      "action": "mapped to 4 canonical values"
+    },
+    {
+      "file": "train.csv",
+      "issue": "inconsistent Region labels",
+      "rows_affected": 5912,
+      "action": "mapped to 6 canonical values"
+    },
+    {
+      "file": "train.csv",
+      "issue": "customer name typos/variants",
+      "rows_affected": 2455,
+      "action": "fuzzy-matched to 12 canonical customers"
+    },
+    {
+      "file": "train.csv",
+      "issue": "customer unresolved",
+      "rows_affected": 0,
+      "action": "kept as is"
+    },
+    {
+      "file": "train.csv",
+      "issue": "missing Region",
+      "rows_affected": 942,
+      "action": "inferred from SKU+customer for 648, rest dropped"
+    },
+    {
+      "file": "train.csv",
+      "issue": "negative Units_Sold (and Revenue)",
+      "rows_affected": 490,
+      "action": "sign error, abs() applied"
+    },
+    {
+      "file": "train.csv",
+      "issue": "price unit/scale error (x10 / x100 vs SKU-year median)",
+      "rows_affected": 997,
+      "action": "replaced by SKU-year median"
+    },
+    {
+      "file": "train.csv",
+      "issue": "price 0 on zero-order rows (ERP convention, not an error)",
+      "rows_affected": 35348,
+      "action": "filled with SKU-year median so revenue/price features work"
+    },
+    {
+      "file": "train.csv",
+      "issue": "zero/missing Unit_Price_USD with units sold or units unknown",
+      "rows_affected": 960,
+      "action": "replaced by SKU-year median"
+    },
+    {
+      "file": "train.csv",
+      "issue": "missing/non-numeric Units_Sold",
+      "rows_affected": 3538,
+      "action": "recovered 2541 from revenue/price, rest kept as missing (not zero)"
+    },
+    {
+      "file": "train.csv",
+      "issue": "units x price != revenue (incl. missing revenue)",
+      "rows_affected": 1800,
+      "action": "revenue recomputed = units x price"
+    },
+    {
+      "file": "train.csv",
+      "issue": "sales before launch / after EOL (rule 5)",
+      "rows_affected": 16,
+      "action": "dropped"
+    },
+    {
+      "file": "train.csv",
+      "issue": "multiple rows for same Date-SKU-Region",
+      "rows_affected": 0,
+      "action": "latest Load_Timestamp kept"
+    },
+    {
+      "file": "macro_indicators.csv",
+      "issue": "duplicate month",
+      "rows_affected": 1,
+      "action": "averaged"
+    },
+    {
+      "file": "macro_indicators.csv",
+      "issue": "Auto_Production_YoY_Pct stored as fraction not percent",
+      "rows_affected": 12,
+      "action": "x100"
+    },
+    {
+      "file": "macro_indicators.csv",
+      "issue": "ISM_Manufacturing_PMI decimal slip",
+      "rows_affected": 1,
+      "action": "x10 / /10 to match neighbours"
+    },
+    {
+      "file": "macro_indicators.csv",
+      "issue": "missing indicator values",
+      "rows_affected": 5,
+      "action": "linear interpolation"
+    },
+    {
+      "file": "inventory_stockouts.csv",
+      "issue": "Lost_Units identity violated",
+      "rows_affected": 0,
+      "action": "Lost_Units recomputed"
+    },
+    {
+      "file": "inventory_stockouts.csv",
+      "issue": "duplicate keys",
+      "rows_affected": 0,
+      "action": "dropped"
+    }
+  ],
+  "stages": {
+    "train_rows_raw": 248248,
+    "train_rows_clean": 244256
+  }
+}
