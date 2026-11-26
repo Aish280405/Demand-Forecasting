@@ -21,8 +21,8 @@ BT_ORIGINS = [F.IDX["2024-03"], F.IDX["2024-09"], F.IDX["2025-03"]]
 PARAMS = dict(n_estimators=400, learning_rate=0.05, num_leaves=63, min_child_samples=100, subsample=0.7,
               subsample_freq=1, colsample_bytree=0.8, reg_lambda=5.0, verbose=-1, n_jobs=-1)
 CATS = F.STATIC
-# L1 targets the median, which is what WAPE rewards. In src.experiments it cut WAPE 0.309 -> 0.293 and
-# bias +6.7% -> +0.7% versus squared error.
+# L1 targets the median, which is what WAPE rewards. In src.experiments it gives WAPE 0.289 / bias
+# +0.3% versus 0.306 / +6.8% for squared error.
 POINT_OBJECTIVE = "regression_l1"
 
 

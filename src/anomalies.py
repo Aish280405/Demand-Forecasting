@@ -68,8 +68,7 @@ def main():
     r = h.Units_Clean / h.Level
     spike = (r > 3.5) & (h.Units_Clean - h.Level > 30) & h.Level.notna()
     flag(spike, "one_off_order", "Order > 3.5x local level, not a scale slip (likely a real one-off order)",
-         "kept in history, capped at 3x level for training")
-    h["Units_Train"] = np.where(spike, np.minimum(h.Units_Clean, 3 * h.Level), h.Units_Clean)
+         "kept in history, capped at 3x level in the model target (src.features.load_panel)")
 
     in_st = h.Requested_Units.notna()          # recompute: h was re-sorted above
     ym = h.Date
@@ -110,11 +109,13 @@ def main():
 
     # ---- 4. missing values
     miss = h.Units_Clean.isna()
-    flag(miss, "missing_units", "Units_Sold missing and not recoverable from revenue/price", "left missing; imputed with local level for modelling only")
+    flag(miss, "missing_units", "Units_Sold missing and not recoverable from revenue/price",
+         "left missing (not zero); skipped as a training target and by NaN-aware lag/rolling features")
 
     # ---- 5. early buying: price rise of ~9% announced 2022-11-15 for 1 Jan 2023 (EV-029)
     flag(ym.isin(["2022-11", "2022-12"]) & (r > 1.3) & h.Level.notna(), "pre_buy",
-         "Demand pulled forward ahead of announced 9% price increase (EV-029)", "real event: kept, modelled")
+         "Demand pulled forward ahead of announced 9% price increase (EV-029)",
+         "real event: kept; December pre-buy modelled by price_hike_next feature, November announcement month is not")
 
     # ---- unconstrained demand
     d = h.Units_Clean.copy()

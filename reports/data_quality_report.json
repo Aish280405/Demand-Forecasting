@@ -2,33 +2,33 @@
   "issues": [
     {
       "file": "train.csv",
-      "issue": "missing Product_Family",
+      "issue": "missing Product_Family (raw)",
       "rows_affected": 1252,
-      "action": "see specific handling below"
+      "action": "filled from sku_master (master data wins)"
     },
     {
       "file": "train.csv",
-      "issue": "missing SKU_Description",
+      "issue": "missing SKU_Description (raw)",
       "rows_affected": 996,
-      "action": "see specific handling below"
+      "action": "filled from sku_master (master data wins)"
     },
     {
       "file": "train.csv",
-      "issue": "missing Region",
+      "issue": "missing Region (raw)",
       "rows_affected": 952,
-      "action": "see specific handling below"
+      "action": "inferred from SKU + customer where unique, else row dropped (see below)"
     },
     {
       "file": "train.csv",
-      "issue": "missing Units_Sold",
+      "issue": "missing Units_Sold (raw)",
       "rows_affected": 3362,
-      "action": "see specific handling below"
+      "action": "recovered from revenue / price where possible, else kept missing (see below)"
     },
     {
       "file": "train.csv",
-      "issue": "missing Revenue_USD",
+      "issue": "missing Revenue_USD (raw)",
       "rows_affected": 383,
-      "action": "see specific handling below"
+      "action": "recomputed as units x price"
     },
     {
       "file": "train.csv",
@@ -98,9 +98,15 @@
     },
     {
       "file": "train.csv",
-      "issue": "missing Region",
+      "issue": "missing Region (after de-duplication)",
       "rows_affected": 942,
       "action": "inferred from SKU+customer for 648, rest dropped"
+    },
+    {
+      "file": "train.csv",
+      "issue": "Units_Sold is '-' with zero revenue (accounting zero)",
+      "rows_affected": 215,
+      "action": "set to 0 (an explicit no-order month)"
     },
     {
       "file": "train.csv",
@@ -110,32 +116,56 @@
     },
     {
       "file": "train.csv",
-      "issue": "price unit/scale error (x10 / x100 vs SKU-year median)",
+      "issue": "price unit/scale error (x10 / x100 vs reference price)",
       "rows_affected": 997,
-      "action": "replaced by SKU-year median"
+      "action": "replaced by reference price"
+    },
+    {
+      "file": "train.csv",
+      "issue": "currency error: Europe price in EUR not USD (x0.89 of other regions)",
+      "rows_affected": 491,
+      "action": "converted to USD (reference price); revenue recomputed"
+    },
+    {
+      "file": "train.csv",
+      "issue": "price differs >1% from other regions in the same month (rule 4)",
+      "rows_affected": 4,
+      "action": "replaced by reference price"
     },
     {
       "file": "train.csv",
       "issue": "price 0 on zero-order rows (ERP convention, not an error)",
-      "rows_affected": 35348,
-      "action": "filled with SKU-year median so revenue/price features work"
+      "rows_affected": 35563,
+      "action": "filled with reference price so the price column has no gaps (revenue stays 0)"
     },
     {
       "file": "train.csv",
       "issue": "zero/missing Unit_Price_USD with units sold or units unknown",
-      "rows_affected": 960,
-      "action": "replaced by SKU-year median"
+      "rows_affected": 745,
+      "action": "replaced by reference price"
+    },
+    {
+      "file": "train.csv",
+      "issue": "units 10x/100x too high (revenue/price consistent)",
+      "rows_affected": 368,
+      "action": "units = revenue / price"
+    },
+    {
+      "file": "train.csv",
+      "issue": "units 10x too low (revenue/price consistent, closer to series median)",
+      "rows_affected": 397,
+      "action": "units = revenue / price"
     },
     {
       "file": "train.csv",
       "issue": "missing/non-numeric Units_Sold",
-      "rows_affected": 3538,
+      "rows_affected": 3323,
       "action": "recovered 2541 from revenue/price, rest kept as missing (not zero)"
     },
     {
       "file": "train.csv",
-      "issue": "units x price != revenue (incl. missing revenue)",
-      "rows_affected": 1800,
+      "issue": "revenue != units x price after the fixes above (incl. missing revenue)",
+      "rows_affected": 1468,
       "action": "revenue recomputed = units x price"
     },
     {

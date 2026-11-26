@@ -84,11 +84,18 @@ def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     n0 = len(d)
     rep.stages["train_rows_raw"] = n0
 
-    # -- missing values (profile)
+    # -- missing values (profile of the raw file, before de-duplication)
+    how = {
+        "Product_Family": "filled from sku_master (master data wins)",
+        "SKU_Description": "filled from sku_master (master data wins)",
+        "Region": "inferred from SKU + customer where unique, else row dropped (see below)",
+        "Units_Sold": "recovered from revenue / price where possible, else kept missing (see below)",
+        "Revenue_USD": "recomputed as units x price",
+    }
     for c in d.columns:
         k = d[c].isna().sum()
         if k:
-            rep.add("train.csv", f"missing {c}", k, "see specific handling below")
+            rep.add("train.csv", f"missing {c} (raw)", k, how.get(c, "kept"))
 
     # -- rule 2: duplicate Record_ID, keep latest Load_Timestamp
     d["Load_Timestamp"] = pd.to_datetime(d["Load_Timestamp"], errors="coerce")
@@ -156,43 +163,71 @@ def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     pair = d.dropna(subset=["Region"]).groupby(["SKU_ID", "Customer_Name"]).Region.agg(lambda x: x.iloc[0] if x.nunique() == 1 else np.nan)
     fill = d[miss].join(pair.rename("r"), on=["SKU_ID", "Customer_Name"]).r
     d.loc[miss, "Region"] = fill
-    rep.add("train.csv", "missing Region", miss.sum(), f"inferred from SKU+customer for {int(fill.notna().sum())}, rest dropped")
+    rep.add("train.csv", "missing Region (after de-duplication)", miss.sum(), f"inferred from SKU+customer for {int(fill.notna().sum())}, rest dropped")
     d = d.dropna(subset=["Region"])
 
     # -- numeric columns
-    d["Units_Sold"] = pd.to_numeric(d.Units_Sold.str.replace(",", "", regex=False), errors="coerce")
-    d["Unit_Price_USD"] = pd.to_numeric(d.Unit_Price_USD, errors="coerce")
     d["Revenue_USD"] = pd.to_numeric(d.Revenue_USD, errors="coerce")
+    dash = d.Units_Sold.str.strip().eq("-") & d.Revenue_USD.fillna(0).eq(0)
+    rep.add("train.csv", "Units_Sold is '-' with zero revenue (accounting zero)", dash.sum(), "set to 0 (an explicit no-order month)")
+    d["Units_Sold"] = pd.to_numeric(d.Units_Sold.str.replace(",", "", regex=False), errors="coerce")
+    d.loc[dash, "Units_Sold"] = 0
+    d["Unit_Price_USD"] = pd.to_numeric(d.Unit_Price_USD, errors="coerce")
 
     neg = d.Units_Sold < 0
     rep.add("train.csv", "negative Units_Sold (and Revenue)", neg.sum(), "sign error, abs() applied")
     d.loc[neg, ["Units_Sold", "Revenue_USD"]] = d.loc[neg, ["Units_Sold", "Revenue_USD"]].abs()
 
-    # prices: scale errors (x10, x100, /10, /100) and zeros -> SKU-year median
-    ok = d.Unit_Price_USD > 0
-    med = d[ok].groupby(["SKU_ID", "Year"]).Unit_Price_USD.transform("median")
-    d["_med"] = d.groupby(["SKU_ID", "Year"]).Unit_Price_USD.transform(lambda x: x[x > 0].median())
-    ratio = d.Unit_Price_USD / d._med
+    # -- prices. Rule 4: one USD price per SKU in every region. Reference = median positive price of the
+    #    SKU in that month across regions (this keeps the 2022-H2 surcharge); fallback SKU-year median.
+    pos = d.Unit_Price_USD.where(d.Unit_Price_USD > 0)
+    g_m = pos.groupby([d.SKU_ID, d.Date])
+    ref_m = g_m.transform("median").where(g_m.transform("count") >= 3)
+    ref = ref_m.fillna(pos.groupby([d.SKU_ID, d.Year]).transform("median"))
+    ratio = d.Unit_Price_USD / ref
     scale_bad = (ratio > 5) | ((ratio < 0.2) & (d.Unit_Price_USD > 0))
-    rep.add("train.csv", "price unit/scale error (x10 / x100 vs SKU-year median)", scale_bad.sum(), "replaced by SKU-year median")
+    rep.add("train.csv", "price unit/scale error (x10 / x100 vs reference price)", scale_bad.sum(), "replaced by reference price")
+    # Europe 2022-Q1: prices ~0.89 x the other regions = EUR booked as USD (EUR/USD ~1.12 at the time)
+    fx = (d.Region == "Europe") & ratio.sub(0.893).abs().lt(0.01) & ~scale_bad
+    rep.add("train.csv", "currency error: Europe price in EUR not USD (x0.89 of other regions)", fx.sum(),
+            "converted to USD (reference price); revenue recomputed")
+    other = ref_m.notna() & ratio.sub(1).abs().gt(0.01) & ~scale_bad & ~fx & (d.Unit_Price_USD > 0)
+    rep.add("train.csv", "price differs >1% from other regions in the same month (rule 4)", other.sum(),
+            "replaced by reference price")
     zero_bad = d.Unit_Price_USD.fillna(0) <= 0
-    # price 0 on a zero-order row is the ERP convention, not an error
-    conv = zero_bad & (d.Units_Sold == 0)
-    rep.add("train.csv", "price 0 on zero-order rows (ERP convention, not an error)", conv.sum(), "filled with SKU-year median so revenue/price features work")
-    rep.add("train.csv", "zero/missing Unit_Price_USD with units sold or units unknown", (zero_bad & ~conv).sum(), "replaced by SKU-year median")
-    d["_price_fixed"] = scale_bad | zero_bad
-    d.loc[d._price_fixed, "Unit_Price_USD"] = d.loc[d._price_fixed, "_med"]
+    conv = zero_bad & (d.Units_Sold == 0)           # price 0 on a zero-order row is the ERP convention
+    rep.add("train.csv", "price 0 on zero-order rows (ERP convention, not an error)", conv.sum(),
+            "filled with reference price so the price column has no gaps (revenue stays 0)")
+    rep.add("train.csv", "zero/missing Unit_Price_USD with units sold or units unknown", (zero_bad & ~conv).sum(),
+            "replaced by reference price")
+    fix = scale_bad | fx | other | zero_bad
+    d.loc[fix, "Unit_Price_USD"] = ref[fix]
+
+    # -- units vs revenue. q = revenue / (units x price) with the repaired price.
+    #    q ~ 0.1 / 0.01: units are 10x / 100x too high (checked: those units are ~11x / ~118x the series median)
+    #    q ~ 10: either units are 10x too low or revenue is 10x too high; decided per row by which units value
+    #            is closer to the series median
+    #    anything else: revenue is wrong, recomputed from units x price
+    med_u = d.Units_Sold.where(d.Units_Sold > 0).groupby([d.SKU_ID, d.Region]).transform("median")
+    q = d.Revenue_USD / (d.Units_Sold * d.Unit_Price_USD)
+    alt = d.Revenue_USD / d.Unit_Price_USD
+    units_hi = d.Units_Sold.gt(0) & (q.sub(0.1).abs().lt(0.005) | q.sub(0.01).abs().lt(0.0005))
+    q10 = d.Units_Sold.gt(0) & q.sub(10).abs().lt(0.5)
+    units_lo = q10 & (np.log(alt / med_u).abs() < np.log(d.Units_Sold / med_u).abs())
+    rep.add("train.csv", "units 10x/100x too high (revenue/price consistent)", units_hi.sum(), "units = revenue / price")
+    rep.add("train.csv", "units 10x too low (revenue/price consistent, closer to series median)", units_lo.sum(), "units = revenue / price")
+    d.loc[units_hi | units_lo, "Units_Sold"] = alt[units_hi | units_lo].round()
 
     # missing units: back out from revenue / price where possible, else leave missing (not zero)
     mu = d.Units_Sold.isna()
     rec = mu & d.Revenue_USD.notna() & (d.Revenue_USD > 0) & (d.Unit_Price_USD > 0)
-    d.loc[rec, "Units_Sold"] = (d.loc[rec, "Revenue_USD"] / d.loc[rec, "Unit_Price_USD"]).round()
+    d.loc[rec, "Units_Sold"] = alt[rec].round()
     rep.add("train.csv", "missing/non-numeric Units_Sold", mu.sum(), f"recovered {int(rec.sum())} from revenue/price, rest kept as missing (not zero)")
 
-    # revenue reconciliation
     implied = d.Units_Sold * d.Unit_Price_USD
     bad_rev = d.Units_Sold.notna() & ((d.Revenue_USD.isna()) | ((implied - d.Revenue_USD).abs() > 1.0 + 0.001 * implied))
-    rep.add("train.csv", "units x price != revenue (incl. missing revenue)", bad_rev.sum(), "revenue recomputed = units x price")
+    rep.add("train.csv", "revenue != units x price after the fixes above (incl. missing revenue)", bad_rev.sum(),
+            "revenue recomputed = units x price")
     d["Revenue_USD"] = np.where(d.Units_Sold.notna(), implied.round(2), d.Revenue_USD)
 
     # lifecycle rules
@@ -200,7 +235,7 @@ def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     pre = d.Date < d.Launch_Date
     post = d.EOL_Date.notna() & (d.Date > d.EOL_Date)
     rep.add("train.csv", "sales before launch / after EOL (rule 5)", (pre | post).sum(), "dropped")
-    d = d[~(pre | post)].drop(columns=["Launch_Date", "EOL_Date", "_med", "_price_fixed"])
+    d = d[~(pre | post)].drop(columns=["Launch_Date", "EOL_Date"])
 
     # one row per Date-SKU-Region
     key = ["Date", "SKU_ID", "Region"]
