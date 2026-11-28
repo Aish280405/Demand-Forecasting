@@ -113,9 +113,9 @@ if len(f["SKU_ID"]) == 1:
     for lbl, d, c in [("Launch", s.Launch_Date, ui.GREEN), ("End of life", s.EOL_Date, ui.RED)]:
         if isinstance(d, str) and "2019-01" <= d <= "2028-05":
             fig.add_vline(x=pd.Timestamp(d), line=dict(color=c, dash="dash"))
-            fig.add_annotation(x=pd.Timestamp(d), y=1, yref="paper", text=lbl, showarrow=False, font=dict(color=c))
+            fig.add_annotation(x=pd.Timestamp(d), y=0.99, yref="paper", yanchor="top", text=lbl, showarrow=False, font=dict(color=c))
 fig.add_vrect(x0="2020-03-01", x1="2020-06-30", fillcolor="rgba(248,113,113,.07)", line_width=0)
-fig.add_annotation(x="2020-03-01", y=1, yref="paper", text="COVID", showarrow=False, xanchor="left", font=dict(color=ui.RED, size=11))
+fig.add_annotation(x="2020-03-01", y=0.99, yref="paper", yanchor="top", text="COVID", showarrow=False, xanchor="left", font=dict(color=ui.RED, size=11))
 fig.update_layout(height=360, hovermode="x unified", yaxis_title="Units")
 st.plotly_chart(fig, width="stretch")
 gap = (m.Unconstrained - m.Shipped)
@@ -148,22 +148,33 @@ with t2:
     ic = prof.Intermittency.value_counts()
     names = {"smooth": "Regular", "intermittent": "Intermittent (many zero months)", "lumpy": "Lumpy (zeros + uneven sizes)",
              "erratic": "Erratic (uneven sizes)", "no_demand": "No recent demand"}
-    fig = go.Figure(go.Pie(labels=[names.get(i, i) for i in ic.index], values=ic.values, hole=.6,
-                           marker=dict(colors=[ui.GREEN, ui.AMBER, ui.PINK, ui.RED, ui.MUTED])))
-    fig.update_layout(height=320, title="How regularly each series orders")
+    fig = ui.donut([f"{names.get(i, i)}: {n:,} series" for i, n in ic.items()], ic.values, "How regularly each series orders",
+                   colors=[{"smooth": ui.GREEN, "intermittent": ui.AMBER, "lumpy": ui.PINK, "erratic": ui.RED}.get(i, ui.MUTED)
+                           for i in ic.index], height=400,
+                   center=f"{int(ic.sum()):,}<br>series")
     c1.plotly_chart(fig, width="stretch")
     top = h.groupby(["SKU_ID", "Region"]).Units_Unconstrained.sum().nlargest(30).index
     g = h.set_index(["SKU_ID", "Region"]).loc[top].reset_index()
     g = g[g.Date >= "2024-01"]
     g["series"] = g.SKU_ID + " · " + g.Region
     grid = g.pivot_table(index="series", columns="Date", values="Units_Clean", aggfunc="sum")
-    fig = px.imshow((grid > 0).astype(float).where(grid.notna()), aspect="auto",
-                    color_continuous_scale=[[0, ui.RED], [1, "#1E3A5F"]], zmin=0, zmax=1)
-    fig.update_layout(height=320, title="Order months for the 30 largest series since 2024",
-                      coloraxis_showscale=False, xaxis_title=None, yaxis_title=None)
+    order = g.groupby("series").Units_Unconstrained.sum().sort_values(ascending=False).index
+    grid = grid.reindex(order)
+    state = grid.gt(0).astype(int) + 1                       # 2 = order, 1 = zero order
+    state = state.where(grid.notna(), 0)                     # 0 = no record
+    fig = go.Figure(go.Heatmap(
+        z=state.values, x=state.columns, y=state.index, zmin=0, zmax=2, xgap=1, ygap=1, showscale=False,
+        colorscale=[[0, "#2A3350"], [0.3333, "#2A3350"], [0.3334, ui.RED], [0.6666, ui.RED],
+                    [0.6667, ui.CYAN], [1, ui.CYAN]],
+        customdata=grid.fillna(-1).values,
+        hovertemplate="%{y}<br>%{x}<br>%{customdata:,.0f} units (-1 = no record)<extra></extra>"))
+    fig.update_layout(height=60 + 20 * len(state), title="Order months of the 30 largest series since 2024",
+                      xaxis=dict(title=None, tickmode="array", tickvals=list(state.columns[::6]),
+                                 ticktext=[ui.month_name(c) for c in state.columns[::6]]),
+                      yaxis=dict(title=None, autorange="reversed", dtick=1, tickfont=dict(size=10)))
     c2.plotly_chart(fig, width="stretch")
-    ui.explain("left: share of series by ordering pattern. Right: one row per series, **red = a month with no order**, "
-               "blue = an order, blank = no record.",
+    ui.explain("left: share of series by ordering pattern. Right: one row per series, one cell per month: "
+               "**cyan = an order**, **red = a month with no order**, **dark grey = no record** (a missing row is not a zero).",
                f"**{ic.get('smooth', 0) / max(ic.sum(), 1):.0%}** of series order regularly. The rest have gaps, which is "
                "why single-month forecasts for them are uncertain while their yearly totals are reliable.")
 with t3:

@@ -83,7 +83,7 @@ if len(pairs):
         for d, lbl in [(sku.set_index("SKU_ID").EOL_Date.get(s), "EOL"), (sku.set_index("SKU_ID").Launch_Date.get(s), "Launch")]:
             if isinstance(d, str) and d >= "2019-01":
                 fig.add_vline(x=pd.Timestamp(d), line=dict(color=c, width=1, dash="dot"))
-                fig.add_annotation(x=pd.Timestamp(d), y=1, yref="paper", text=f"{lbl} {s}", showarrow=False,
+                fig.add_annotation(x=pd.Timestamp(d), y=0.99, yref="paper", yanchor="top", text=f"{lbl} {s}", showarrow=False,
                                    font=dict(color=c, size=11), textangle=-90, xanchor="right")
     ui.mark_forecast(fig)
     fig.update_layout(height=420, hovermode="x unified", yaxis_title="Units")

@@ -54,7 +54,7 @@ fig.add_trace(go.Bar(x=m.ds, y=m.Backordered_Units, name="Shipped late (backorde
 fig.add_trace(go.Scatter(x=m.ds, y=m.Requested_Units, name="Requested", line=dict(color=ui.CYAN, width=2.4)))
 fig.add_trace(go.Scatter(x=m.ds, y=m.Shipped_Units, name="Shipped", line=dict(color=ui.MUTED, dash="dot")))
 fig.add_vrect(x0="2021-03-01", x1="2022-09-30", fillcolor="rgba(251,191,36,.06)", line_width=0)
-fig.add_annotation(x="2021-03-01", y=1, yref="paper", text="Semiconductor shortage", showarrow=False,
+fig.add_annotation(x="2021-03-01", y=0.99, yref="paper", yanchor="top", text="Semiconductor shortage", showarrow=False,
                    xanchor="left", font=dict(color=ui.AMBER, size=11))
 fig.update_layout(barmode="stack", height=400, hovermode="x unified", yaxis_title="Units")
 st.plotly_chart(fig, width="stretch")
@@ -65,8 +65,7 @@ ui.explain("only months listed in the stockout file. **Cyan** = requested, **gre
 t1, t2, t3 = st.tabs(["Why, which family, which region", "Worst-hit products", "History after correction"])
 with t1:
     c1, c2, c3 = st.columns([2, 3, 3])
-    pie = go.Figure(go.Pie(labels=r.index, values=r.values, hole=.6, marker=dict(colors=ui.PALETTE)))
-    pie.update_layout(height=340, title="Lost units by reason", legend=dict(orientation="v", y=0.5))
+    pie = ui.donut(r.index, r.values, "Lost units by reason", height=420, center=f"{ui.fmt(r.sum())}<br>lost")
     c1.plotly_chart(pie, width="stretch")
     fd = fam.sort_values().reset_index()
     fig = px.bar(fd, x="Lost_Units", y="Product_Family", orientation="h", color="Product_Family",

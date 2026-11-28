@@ -71,11 +71,14 @@ s = h[(h.SKU_ID == sku) & (h.Region == reg)].sort_values("ds")
 fs = s[s.Anomaly_Type.isin(sel)]
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=s.ds, y=s.Units_Sold, name="As recorded", line=dict(color=ui.MUTED, width=1, dash="dot")))
-fig.add_trace(go.Scatter(x=s.ds, y=s.Units_Unconstrained, name="Demand used for forecasting", line=dict(color=ui.CYAN, width=2.4)))
-fig.add_trace(go.Scatter(x=s.ds, y=s.Level, name="Normal level (local median)", line=dict(color=ui.LILAC, width=1, dash="dash")))
+one_off = s.Anomaly_Type == "one_off_order"
+train = s.Units_Unconstrained.where(~one_off, s.Units_Clean.clip(upper=3 * s.Level))   # same cap as src/features.load_panel
+fig.add_trace(go.Scatter(x=s.ds, y=train, name="Demand the model trains on", line=dict(color=ui.CYAN, width=2.4)))
+fig.add_trace(go.Scatter(x=s.ds, y=s.Level, name="Typical order size (median of order months)",
+                         line=dict(color=ui.LILAC, width=1, dash="dash")))
 for c, g in fs.groupby("Anomaly_Class"):
     fig.add_trace(go.Scatter(
-        x=g.ds, y=g.Units_Unconstrained.fillna(g.Level), mode="markers", name=c,
+        x=g.ds, y=g.Units_Unconstrained.fillna(g.Level), mode="markers", name=c, legendgroup=c,
         marker=dict(size=12, color=ui.CLASS_COLORS.get(c, ui.PINK), line=dict(color="white", width=1.2), symbol="diamond"),
         customdata=g[["Anomaly_Type", "Anomaly_Reason", "Anomaly_Action", "Units_Sold"]].values,
         hovertemplate="<b>%{customdata[0]}</b> · %{x|%b %Y}<br>Why: %{customdata[1]}<br>Action: %{customdata[2]}"
@@ -84,8 +87,10 @@ fig.update_layout(height=420, hovermode="closest", yaxis_title="Units",
                   title=f"{sku} · {reg} · {s.SKU_Description.iloc[0] if len(s) else ''}")
 st.plotly_chart(fig, width="stretch")
 fc_ = fs.Anomaly_Type.value_counts()
-ui.explain("**grey dots** = the number as recorded, **cyan** = the number used for forecasting, **dashed** = the normal "
-           "level around that month. **Diamonds** mark flagged months: red = error fixed, amber = stockout, "
+ui.explain("**grey dots** = the number as recorded, **cyan** = what the model trains on (stockouts added back, one-off "
+           "orders capped at 3× the typical order so they are not repeated), **dashed** = the typical order size in the "
+           "months around it (zero months are left out, so for a customer who orders every few months the line sits above "
+           "the monthly average). **Diamonds** sit at the corrected value: red = error fixed, amber = stockout, "
            "cyan = real event kept, grey = missing value.",
            f"this series has **{len(fs)} flagged months**: " + ", ".join(f"{n}× {t}" for t, n in fc_.items()) + ".")
 

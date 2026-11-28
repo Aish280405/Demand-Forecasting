@@ -196,14 +196,34 @@ def direction(x, good_if_up=True):
     return "up" if (x > 0) == good_if_up else "down"
 
 
+def donut(labels, values, title, colors=None, height=380, center=None, min_label=0.04):
+    """Donut chart with the legend below (never over the ring). Only slices of at least `min_label` get a
+    percentage label; smaller ones are left unlabelled (still in the legend and the hover) so labels never collide."""
+    vals = [float(v) for v in values]
+    tot = sum(vals) or 1.0
+    fig = go.Figure(go.Pie(
+        labels=list(labels), values=vals, hole=0.58, sort=False, direction="clockwise",
+        marker=dict(colors=colors or PALETTE, line=dict(color=BG, width=2)),
+        text=[f"{v / tot:.0%}" if v / tot >= min_label else "" for v in vals],
+        textinfo="text", textposition="outside", automargin=True, insidetextorientation="horizontal",
+        hovertemplate="%{label}<br>%{value:,.0f} · %{percent}<extra></extra>"))
+    fig.update_layout(
+        title=title, height=height, showlegend=True,
+        legend=dict(orientation="h", yanchor="top", y=-0.04, xanchor="center", x=0.5, font=dict(size=11)),
+        margin=dict(l=30, r=30, t=60, b=10))
+    if center:
+        fig.add_annotation(text=center, x=0.5, y=0.5, showarrow=False, font=dict(size=15, color=TEXT))
+    return fig
+
+
 def mark_forecast(fig, start="2026-11-01", end="2028-05-31", row=None, col=None):
     """Shade the forecast window and label it, so history and forecast read as one timeline."""
     kw = dict(row=row, col=col) if row else {}
     fig.add_vrect(x0=start, x1=end, fillcolor=FORECAST_FILL, line_width=0, layer="below", **kw)
     fig.add_vline(x=pd.Timestamp(start) - pd.Timedelta(days=15), line=dict(color=VIOLET, width=1.5, dash="dot"), **kw)
-    fig.add_annotation(x=start, y=1.0, yref="paper", text="FORECAST →", showarrow=False, xanchor="left",
+    fig.add_annotation(x=start, y=0.99, yref="paper", yanchor="top", text="FORECAST →", showarrow=False, xanchor="left",
                        font=dict(color=LILAC, size=11), bgcolor="rgba(11,16,32,.6)")
-    fig.add_annotation(x=pd.Timestamp(start) - pd.Timedelta(days=30), y=1.0, yref="paper", text="← HISTORY",
+    fig.add_annotation(x=pd.Timestamp(start) - pd.Timedelta(days=30), y=0.99, yref="paper", yanchor="top", text="← HISTORY",
                        showarrow=False, xanchor="right", font=dict(color=MUTED, size=11), bgcolor="rgba(11,16,32,.6)")
     return fig
 
@@ -237,3 +257,50 @@ def timeline(hm, fm, revenue=False, show_shipped=True, height=430, title=None):
                       yaxis_title="Revenue (USD)" if revenue else "Units",
                       yaxis_tickprefix="$" if revenue else "")
     return fig
+
+
+# ----------------------------------------------------------------------------- layout safety net
+def _tidy(fig):
+    """Give every chart room for its title, legend and the HISTORY/FORECAST labels, so nothing overlaps.
+    Title sits top-left, the legend is a row between title and plot, labels inside the plot are kept clear."""
+    lay = fig.layout
+    has_title = bool(lay.title and lay.title.text)
+    legend_top = (lay.legend.y is None or lay.legend.y >= 1) and lay.legend.orientation in (None, "h")
+    multi = sum(1 for t in fig.data if getattr(t, "showlegend", True) is not False and t.type != "pie") > 1
+    show_legend = lay.showlegend is not False and (multi or lay.showlegend)
+    top = 18
+    if has_title:
+        top += 38
+        fig.update_layout(title=dict(x=0, xanchor="left", y=0.985, yanchor="top", yref="container", pad=dict(t=2)))
+    if legend_top and show_legend:
+        top += 52
+        fig.update_layout(legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom", yref="paper",
+                                      font=dict(size=11), tracegroupgap=2))
+    m = lay.margin
+    fig.update_layout(margin=dict(l=m.l if m.l is not None else 10, r=m.r if m.r is not None else 10,
+                                  t=max(top, m.t or 0) if (has_title or (legend_top and show_legend)) else (m.t or 20),
+                                  b=m.b if m.b is not None else 10))
+    return fig
+
+
+def _install_patch():
+    """Wrap plotly_chart so every chart goes through _tidy. Streamlit binds `st.plotly_chart` to the main
+    container at import time, so both the class method (used by columns/tabs) and `st.plotly_chart` are patched."""
+    from streamlit.delta_generator import DeltaGenerator
+    orig = getattr(DeltaGenerator.plotly_chart, "_orig", DeltaGenerator.plotly_chart)
+
+    def plotly_chart(self, figure_or_data, *a, **kw):
+        if hasattr(figure_or_data, "update_layout"):
+            _tidy(figure_or_data)
+            cfg = dict(kw.pop("config", None) or {})
+            cfg.setdefault("displayModeBar", False)          # the toolbar sat on top of legends
+            cfg.setdefault("displaylogo", False)
+            kw["config"] = cfg
+        return orig(self, figure_or_data, *a, **kw)
+
+    plotly_chart._orig = orig
+    DeltaGenerator.plotly_chart = plotly_chart
+    st.plotly_chart = lambda *a, **kw: plotly_chart(st._main, *a, **kw)
+
+
+_install_patch()
