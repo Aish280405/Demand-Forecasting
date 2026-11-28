@@ -15,7 +15,9 @@ import numpy as np
 import pandas as pd
 
 from src import features as F
-from src.clean import OUT, REPORT
+from src.clean import OUT, REPORT, ROOT
+
+MODELS = ROOT / "models"
 
 BT_ORIGINS = [F.IDX["2024-03"], F.IDX["2024-09"], F.IDX["2025-03"]]
 PARAMS = dict(n_estimators=400, learning_rate=0.05, num_leaves=63, min_child_samples=100, subsample=0.7,
@@ -105,6 +107,17 @@ def main():
     out = out.join(meta[["SKU_ID", "Region", "Product_Family", "Sales_Channel", "Customer_Name", "Intermittency"]], on="row")
     out["Date"] = out.t.map(lambda i: F.M[i])
     out.drop(columns=["row", "t"]).to_parquet(OUT / "forecast_raw.parquet", index=False)
+
+    # artefacts for the dashboard what-if view: the P50 model and the exact feature rows it predicted on
+    MODELS.mkdir(exist_ok=True)
+    point.booster_.save_model(str(MODELS / "lgbm_p50.txt"))
+    wf = fc[["t", "scale"] + feats].copy()          # 'h' is already one of the features
+    wf["SKU_ID"] = meta.SKU_ID.values[fc.row.values]
+    wf["Region_name"] = meta.Region.values[fc.row.values]
+    wf["Date"] = wf.t.map(lambda i: F.M[i])
+    wf.to_parquet(OUT / "forecast_features.parquet", index=False)
+    with open(MODELS / "features.json", "w") as f:
+        json.dump({"features": feats, "macro_lag": F.MACRO_LAG, "last_hist": F.M[F.LAST_HIST]}, f)
 
     imp = pd.Series(point.feature_importances_, feats).sort_values(ascending=False)
     imp.head(25).to_csv(REPORT / "feature_importance.csv")

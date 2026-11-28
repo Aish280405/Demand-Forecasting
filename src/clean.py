@@ -41,6 +41,7 @@ class Report:
     def __init__(self):
         self.issues = []
         self.stages = {}
+        self.before, self.after = {}, {}
 
     def add(self, file, issue, rows, action):
         self.issues.append({"file": file, "issue": issue, "rows_affected": int(rows), "action": action})
@@ -48,7 +49,9 @@ class Report:
     def save(self):
         REPORT.mkdir(exist_ok=True, parents=True)
         with open(REPORT / "data_quality_report.json", "w") as f:
-            json.dump({"issues": self.issues, "stages": self.stages}, f, indent=2)
+            json.dump({"issues": self.issues, "stages": self.stages,
+                       "before_after": [{"metric": k, "before": self.before[k], "after": self.after.get(k)}
+                                        for k in self.before]}, f, indent=2)
 
 
 def _key(s):
@@ -79,10 +82,40 @@ def norm_sku(s):
     return f"{m[1]}-{int(m[2]):03d}" if m else s
 
 
+def profile_train(d):
+    """Same metrics on the raw extract and on the clean history, for the before/after view."""
+    u = pd.to_numeric(d.Units_Sold.astype(str).str.replace(",", "", regex=False), errors="coerce")
+    p = pd.to_numeric(d.Unit_Price_USD, errors="coerce")
+    r = pd.to_numeric(d.Revenue_USD, errors="coerce")
+    date = d.Date.astype(str)
+    yr = pd.to_numeric(d.Year, errors="coerce")
+    mo = pd.to_numeric(d.Month, errors="coerce")
+    std = date.str.match(r"^\d{4}-\d{2}$")
+    return {
+        "Rows": len(d),
+        "Duplicate Record_IDs": int(d.Record_ID.duplicated().sum()),
+        "Rows per Date-SKU-Region > 1": int(d.duplicated(["Date", "SKU_ID", "Region"]).sum()),
+        "Date formats": int(date.str.replace(r"[A-Za-z]", "a", regex=True).str.replace(r"\d", "9", regex=True).nunique()),
+        "Year/Month disagree with Date": int((std & ((yr != pd.to_numeric(date.str[:4], errors="coerce")) |
+                                                    (mo != pd.to_numeric(date.str[5:7], errors="coerce")))).sum()),
+        "Distinct SKU_ID labels": int(d.SKU_ID.nunique()),
+        "Distinct Region labels": int(d.Region.nunique()),
+        "Distinct Sales_Channel labels": int(d.Sales_Channel.nunique()),
+        "Distinct Customer_Name labels": int(d.Customer_Name.nunique()),
+        "Missing Region": int(d.Region.isna().sum()),
+        "Missing Product_Family": int(d.Product_Family.isna().sum()),
+        "Missing / non-numeric Units_Sold": int(u.isna().sum()),
+        "Negative Units_Sold": int((u < 0).sum()),
+        "Units x price != revenue": int(((u * p - r).abs() > 1 + 0.001 * (u * p).abs()).sum()),
+        "Zero or missing price with units > 0": int(((p.fillna(0) <= 0) & (u > 0)).sum()),
+    }
+
+
 def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     d = pd.read_csv(RAW / "train.csv", dtype=str)
     n0 = len(d)
     rep.stages["train_rows_raw"] = n0
+    rep.before = profile_train(d)
 
     # -- missing values (profile of the raw file, before de-duplication)
     how = {
@@ -102,6 +135,7 @@ def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     dup = d.Record_ID.duplicated().sum()
     d = d.sort_values("Load_Timestamp").drop_duplicates("Record_ID", keep="last")
     rep.add("train.csv", "duplicate Record_ID (loaded twice)", dup, "kept latest Load_Timestamp")
+    rep.stages["after_dedup"] = len(d)
 
     # -- rule 1: Date is authoritative, normalise formats
     raw_fmt_bad = ~d.Date.str.match(r"^\d{4}-\d{2}$")
@@ -164,7 +198,9 @@ def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     fill = d[miss].join(pair.rename("r"), on=["SKU_ID", "Customer_Name"]).r
     d.loc[miss, "Region"] = fill
     rep.add("train.csv", "missing Region (after de-duplication)", miss.sum(), f"inferred from SKU+customer for {int(fill.notna().sum())}, rest dropped")
+    rep.stages["after_dates_and_sku"] = len(d)
     d = d.dropna(subset=["Region"])
+    rep.stages["after_region"] = len(d)
 
     # -- numeric columns
     d["Revenue_USD"] = pd.to_numeric(d.Revenue_USD, errors="coerce")
@@ -236,6 +272,7 @@ def clean_train(rep: Report, sku: pd.DataFrame, test_customers):
     post = d.EOL_Date.notna() & (d.Date > d.EOL_Date)
     rep.add("train.csv", "sales before launch / after EOL (rule 5)", (pre | post).sum(), "dropped")
     d = d[~(pre | post)].drop(columns=["Launch_Date", "EOL_Date"])
+    rep.stages["after_lifecycle"] = len(d)
 
     # one row per Date-SKU-Region
     key = ["Date", "SKU_ID", "Region"]
@@ -296,7 +333,13 @@ def main():
     test = pd.read_csv(RAW / "test.csv", dtype=str)
     sku["SKU_ID"] = sku.SKU_ID.map(norm_sku)
     hist = clean_train(rep, sku, sorted(test.Customer_Name.unique()))
+    rep.after = profile_train(hist)
+    raw_macro = pd.read_csv(RAW / "macro_indicators.csv")
     macro = clean_macro(rep)
+    for k, b, a in [("Macro: months", len(raw_macro), len(macro)),
+                    ("Macro: duplicate months", int(raw_macro.Date.duplicated().sum()), int(macro.Date.duplicated().sum())),
+                    ("Macro: missing values", int(raw_macro.isna().sum().sum()), int(macro.isna().sum().sum()))]:
+        rep.before[k], rep.after[k] = b, a
     stock = clean_stock(rep, sku)
     hist.to_parquet(OUT / "history_clean.parquet", index=False)
     macro.to_parquet(OUT / "macro_clean.parquet", index=False)

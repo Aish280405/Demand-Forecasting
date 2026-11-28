@@ -219,6 +219,102 @@
   ],
   "stages": {
     "train_rows_raw": 248248,
+    "after_dedup": 244566,
+    "after_dates_and_sku": 244566,
+    "after_region": 244272,
+    "after_lifecycle": 244256,
     "train_rows_clean": 244256
-  }
+  },
+  "before_after": [
+    {
+      "metric": "Rows",
+      "before": 248248,
+      "after": 244256
+    },
+    {
+      "metric": "Duplicate Record_IDs",
+      "before": 3682,
+      "after": 0
+    },
+    {
+      "metric": "Rows per Date-SKU-Region > 1",
+      "before": 3687,
+      "after": 0
+    },
+    {
+      "metric": "Date formats",
+      "before": 7,
+      "after": 1
+    },
+    {
+      "metric": "Year/Month disagree with Date",
+      "before": 268,
+      "after": 0
+    },
+    {
+      "metric": "Distinct SKU_ID labels",
+      "before": 2659,
+      "after": 598
+    },
+    {
+      "metric": "Distinct Region labels",
+      "before": 29,
+      "after": 6
+    },
+    {
+      "metric": "Distinct Sales_Channel labels",
+      "before": 17,
+      "after": 4
+    },
+    {
+      "metric": "Distinct Customer_Name labels",
+      "before": 220,
+      "after": 12
+    },
+    {
+      "metric": "Missing Region",
+      "before": 952,
+      "after": 0
+    },
+    {
+      "metric": "Missing Product_Family",
+      "before": 1252,
+      "after": 0
+    },
+    {
+      "metric": "Missing / non-numeric Units_Sold",
+      "before": 3580,
+      "after": 782
+    },
+    {
+      "metric": "Negative Units_Sold",
+      "before": 497,
+      "after": 0
+    },
+    {
+      "metric": "Units x price != revenue",
+      "before": 1694,
+      "after": 0
+    },
+    {
+      "metric": "Zero or missing price with units > 0",
+      "before": 299,
+      "after": 0
+    },
+    {
+      "metric": "Macro: months",
+      "before": 114,
+      "after": 113
+    },
+    {
+      "metric": "Macro: duplicate months",
+      "before": 1,
+      "after": 0
+    },
+    {
+      "metric": "Macro: missing values",
+      "before": 5,
+      "after": 0
+    }
+  ]
 }
