@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.clean import RAW  # noqa: E402
-
 PROC, REP, MODELS = ROOT / "data" / "processed", ROOT / "reports", ROOT / "models"
 HIST_START, HIST_END, FC_START, FC_END = "2019-01", "2026-10", "2026-11", "2028-05"
 
@@ -71,7 +69,7 @@ def load():
     prof = pd.read_parquet(PROC / "series_profile.parquet")
     macro = pd.read_parquet(PROC / "macro_clean.parquet")
     macro["ds"] = _ds(macro.Date)
-    events = pd.read_csv(RAW / "events_calendar.csv")
+    events = pd.read_parquet(PROC / "events_calendar.parquet")
     dq = json.load(open(REP / "data_quality_report.json"))
     exps = pd.read_csv(REP / "model_experiments.csv")
     imp = pd.read_csv(REP / "feature_importance.csv")
@@ -99,7 +97,7 @@ def forecast_price(h, sku, fc):
     fam = h[h.Date >= "2026-01"].groupby("Product_Family").Unit_Price_USD.median()
     base = fc.SKU_ID.map(p26)
     base = base.fillna(fc.SKU_ID.map(pred).map(p26)).fillna(fc.Product_Family.map(fam))
-    hikes = price_hikes(pd.read_csv(RAW / "events_calendar.csv"))
+    hikes = price_hikes(pd.read_parquet(PROC / "events_calendar.parquet"))
     yr = fc.Date.str[:4].astype(int)
     factor = pd.Series(1.0, index=fc.index)
     for y in (2027, 2028):

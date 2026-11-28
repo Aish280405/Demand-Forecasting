@@ -345,6 +345,7 @@ def main():
     macro.to_parquet(OUT / "macro_clean.parquet", index=False)
     stock.to_parquet(OUT / "stockouts_clean.parquet", index=False)
     sku.to_parquet(OUT / "sku_master.parquet", index=False)
+    pd.read_csv(RAW / "events_calendar.csv").to_parquet(OUT / "events_calendar.parquet", index=False)  # for the dashboard
     rep.save()
     print(pd.DataFrame(rep.issues).to_string())
     print(rep.stages)
