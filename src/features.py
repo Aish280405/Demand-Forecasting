@@ -24,6 +24,10 @@ STATIC = ["Product_Family", "Region", "Sales_Channel", "Customer_Name", "Powertr
 MACRO = ["ISM_Manufacturing_PMI", "Auto_Production_YoY_Pct", "Vehicle_Inventory_Days", "Raw_Material_Cost_Index",
          "New_Vehicle_Orders_Index", "Industrial_Util_Rate_Pct", "Fuel_Price_Index", "EV_Adoption_Index"]
 MACRO_LAG = 3
+# Momentum features (log growth ratios at the origin). Added for the EV over-forecast: EV demand grew
+# until 2024-H2 and then went flat, and without a "segment has stopped growing" signal the model kept
+# extrapolating the age ramp-up. pt_* = powertrain segment, fam_* = product family, yoy12 = the series itself.
+MOMENTUM = ["pt_g6", "pt_yoy", "fam_yoy", "yoy12"]
 
 
 def load_panel():
@@ -127,6 +131,19 @@ def intermittency_profile(U, last=36):
     return pd.DataFrame(rows, columns=["ADI", "CV2", "Intermittency"])
 
 
+def _group_growth(U, groups, a, b):
+    """log(sum over window a / sum over window b) per group, using series observed in both windows."""
+    A = np.nansum(U[:, a[0]:a[1]], axis=1)
+    B = np.nansum(U[:, b[0]:b[1]], axis=1)
+    both = (~np.isnan(U[:, a[0]:a[1]])).any(axis=1) & (~np.isnan(U[:, b[0]:b[1]])).any(axis=1)
+    out = np.full(U.shape[0], np.nan)
+    for g in pd.unique(groups):
+        m = groups == g
+        if B[m & both].sum() > 0 and A[m & both].sum() > 0:
+            out[m] = np.log(A[m & both].sum() / B[m & both].sum())
+    return out
+
+
 def build_samples(meta, U, MAC, E, origins, with_target=True):
     """Stack samples for every (origin, horizon). Returns DataFrame; columns 'scale','y','origin','h','row' included."""
     S = len(meta)
@@ -150,6 +167,17 @@ def build_samples(meta, U, MAC, E, origins, with_target=True):
             mean24 = np.nanmean(win, axis=1) / scale
             nz12 = np.nanmean((w12 > 0).astype(float) + 0 * w12, axis=1)
             fill12 = np.mean(~np.isnan(w12), axis=1)
+        pt, fam = meta.Powertrain_Application.values, meta.Product_Family.values
+        last6, prev6 = (o - 5, o + 1), (o - 11, o - 5)
+        last12, prev12 = (o - 11, o + 1), (max(0, o - 23), o - 11)
+        momentum = {
+            "pt_g6": _group_growth(U, pt, last6, prev6),
+            "pt_yoy": _group_growth(U, pt, last12, prev12),
+            "fam_yoy": _group_growth(U, fam, last12, prev12),
+        }
+        with np.errstate(all="ignore"):
+            a12, p12 = np.nanmean(U[:, last12[0]:last12[1]], axis=1), np.nanmean(U[:, prev12[0]:prev12[1]], axis=1)
+            momentum["yoy12"] = np.clip(np.log((a12 + 1) / (p12 + 1)), -3, 3)
         pos = np.where(np.nan_to_num(w12) > 0, np.arange(w12.shape[1]), -1)
         since_nz = w12.shape[1] - 1 - pos.max(axis=1)
         for h in range(1, H + 1):
@@ -169,6 +197,7 @@ def build_samples(meta, U, MAC, E, origins, with_target=True):
             }
             for k in range(12):
                 d[f"lag{k}"] = lag[k]
+            d.update(momentum)
             for c in STATIC:
                 d[c] = cats[c]
             for j, name in enumerate(MACRO):
